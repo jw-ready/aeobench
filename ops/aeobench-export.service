@@ -1,0 +1,8 @@
+[Unit]
+Description=Rebuild the aeobench board from Elmo's database
+After=docker.service
+
+[Service]
+Type=oneshot
+User=heaven
+ExecStart=/usr/bin/python3 /home/heaven/aeobench/board/export.py

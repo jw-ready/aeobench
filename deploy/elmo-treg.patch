@@ -1,0 +1,283 @@
+From ef77025071f0bd4429cd648a4a4565bed3d283ed Mon Sep 17 00:00:00 2001
+From: aeobench <aeobench@heaven.dev>
+Date: Sun, 6 Dec 2026 05:47:45 -0800
+Subject: [PATCH] Add a treg provider and a Jev endpoint override
+
+---
+ packages/config/src/env-registry.ts         |  19 +++
+ packages/lib/src/mention-judge/jev.ts       |   3 +-
+ packages/lib/src/providers/index.ts         |   2 +
+ packages/lib/src/providers/registry/treg.ts | 166 ++++++++++++++++++++
+ packages/lib/src/text-extraction.ts         |   6 +
+ packages/lib/src/usage/cost.ts              |   1 +
+ 6 files changed, 196 insertions(+), 1 deletion(-)
+ create mode 100644 packages/lib/src/providers/registry/treg.ts
+
+diff --git a/packages/config/src/env-registry.ts b/packages/config/src/env-registry.ts
+index abd6a7a..5eebcd4 100644
+--- a/packages/config/src/env-registry.ts
++++ b/packages/config/src/env-registry.ts
+@@ -191,6 +191,25 @@ export const ENV_REGISTRY: EnvVarSpec[] = [
+ 		provider: "cloro",
+ 		description: "Cloro API key.",
+ 	},
++	{
++		name: "TREG_URL",
++		scope: "server",
++		requiredBy: "dynamic-scrape-targets",
++		provider: "treg",
++		description: "treg origin (https://treg.to), or a proxy that adds the treg credential itself.",
++	},
++	{
++		name: "TREG_TOKEN",
++		scope: "server",
++		requiredBy: "optional",
++		description: "treg agent token, sent as X-Treg-Token. Leave unset behind a proxy that adds it.",
++	},
++	{
++		name: "TYPESAFE_BASE_URL",
++		scope: "server",
++		requiredBy: "optional",
++		description: "Origin for Jev calls, defaulting to https://api.typesafe.ai; set it to a proxy that adds the key.",
++	},
+ 	{
+ 		name: "OPENROUTER_API_KEY",
+ 		scope: "server",
+diff --git a/packages/lib/src/mention-judge/jev.ts b/packages/lib/src/mention-judge/jev.ts
+index f86563a..1777b2f 100644
+--- a/packages/lib/src/mention-judge/jev.ts
++++ b/packages/lib/src/mention-judge/jev.ts
+@@ -8,7 +8,8 @@ export const JEV_MODEL = "jev-1.13.0";
+  * may move to a newer 1.13 one.
+  */
+ export const OPENROUTER_JEV_MODEL = "typesafe/jev-1.13";
+-const TYPESAFE_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
++// TYPESAFE_BASE_URL points the judge at a proxy that adds the key itself (a Heaven integration).
++const TYPESAFE_ENDPOINT = `${(process.env.TYPESAFE_BASE_URL || "https://api.typesafe.ai").replace(/\/+$/, "")}/v1/systemone`;
+ const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/systemone";
+ const TIMEOUT_MS = 30_000;
+ 
+diff --git a/packages/lib/src/providers/index.ts b/packages/lib/src/providers/index.ts
+index 79cbb90..72443ff 100644
+--- a/packages/lib/src/providers/index.ts
++++ b/packages/lib/src/providers/index.ts
+@@ -10,6 +10,7 @@ import { openrouter } from "./registry/openrouter";
+ import { oxylabs } from "./registry/oxylabs";
+ import { searchapi } from "./registry/searchapi";
+ import { stub } from "./registry/stub";
++import { treg } from "./registry/treg";
+ import type { ModelConfig, Provider, ProviderAccess } from "./types";
+ 
+ export { validateScrapeTargets } from "./config";
+@@ -36,6 +37,7 @@ const providerMap: Record<string, Provider> = {
+ 	"mistral-api": mistralApi,
+ 	dataforseo,
+ 	openrouter,
++	treg,
+ 	stub,
+ };
+ 
+diff --git a/packages/lib/src/providers/registry/treg.ts b/packages/lib/src/providers/registry/treg.ts
+new file mode 100644
+index 0000000..27e78c4
+--- /dev/null
++++ b/packages/lib/src/providers/registry/treg.ts
+@@ -0,0 +1,166 @@
++import { getCredential } from "../../secrets";
++import { cloroAnswer, extractCitationsFromCloro, extractCitationsFromDataforseoLlm } from "../../text-extraction";
++import { configuredWhen, reportedWebQueries } from "../config";
++import type { ModelConfig, Provider, ProviderAccess, ProviderOptions, ScrapeResult } from "../types";
++import { fanOutQueries } from "./dataforseo-shared";
++import { type Attempt, isTransientStatus, queriesFromKeys, responseError, retryTransient } from "./scrape-shared";
++
++/**
++ * treg (https://treg.to) sells each engine's scraper or model API per call, so one
++ * credential reaches every surface. `TREG_URL` is treg's origin, or a proxy that adds
++ * the credential itself (a Heaven integration); `TREG_TOKEN` is sent only when set.
++ *
++ * Answers keep their upstream shape — Cloro's monitor `result`, DataForSEO's task
++ * envelope — so the stored runs read with the Cloro and DataForSEO extractors.
++ */
++
++const COUNTRY = "US";
++const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-5";
++
++/** Answers can take a couple of minutes (ChatGPT's p95 is about 80s). */
++const REQUEST_TIMEOUT_MS = 4 * 60 * 1000;
++
++type Route = {
++	endpoint: string;
++	kind: "cloro" | "dataforseo-llm";
++	access: ProviderAccess;
++	body: (prompt: string, version?: string) => unknown;
++};
++
++const ROUTES: Record<string, Route> = {
++	// `legacy` serves the desktop UI, the one that reports ChatGPT's searches.
++	chatgpt: {
++		endpoint: "cloro.ai-search.chatgpt.scrape",
++		kind: "cloro",
++		access: "scraped",
++		body: (prompt) => ({ prompt, country: COUNTRY, legacy: true, include: { markdown: true, searchQueries: true } }),
++	},
++	gemini: {
++		endpoint: "cloro.ai-search.gemini.scrape",
++		kind: "cloro",
++		access: "scraped",
++		body: (prompt) => ({ prompt, country: COUNTRY, include: { markdown: true } }),
++	},
++	"google-ai-mode": {
++		endpoint: "cloro.google.serp.ai_mode",
++		kind: "cloro",
++		access: "scraped",
++		body: (prompt) => ({ prompt, gl: COUNTRY, include: { markdown: true } }),
++	},
++	"google-ai-overview": {
++		endpoint: "cloro.google.serp.organic",
++		kind: "cloro",
++		access: "scraped",
++		body: (prompt) => ({ query: prompt, gl: COUNTRY, include: { aioverview: { markdown: true } } }),
++	},
++	"bing-ai-mode": {
++		endpoint: "cloro.bing.serp.ai_mode",
++		kind: "cloro",
++		access: "scraped",
++		body: (prompt) => ({ prompt, country: COUNTRY, include: { markdown: true } }),
++	},
++	// No scraper reaches claude.ai, so Claude is its model API with web search on.
++	claude: {
++		endpoint: "dataforseo.x.ai-optimization-claude-llm-responses-live",
++		kind: "dataforseo-llm",
++		access: "api",
++		body: (prompt, version) => [
++			{
++				user_prompt: prompt,
++				model_name: version ?? DEFAULT_CLAUDE_MODEL,
++				web_search: true,
++				web_search_country_iso_code: COUNTRY,
++				max_output_tokens: 2048,
++			},
++		],
++	},
++};
++
++function tregUrl(endpoint: string): string {
++	return `${(getCredential("TREG_URL") ?? "").replace(/\/+$/, "")}/call/${endpoint}`;
++}
++
++async function callTreg(endpoint: string, body: unknown): Promise<any> {
++	const headers: Record<string, string> = { "Content-Type": "application/json", "X-Treg-Client": "elmo" };
++	const token = getCredential("TREG_TOKEN");
++	if (token) headers["X-Treg-Token"] = token;
++
++	return retryTransient(
++		async (): Promise<Attempt<any>> => {
++			let res: Response;
++			try {
++				res = await fetch(tregUrl(endpoint), {
++					method: "POST",
++					headers,
++					body: JSON.stringify(body),
++					signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
++				});
++			} catch (error) {
++				return { error: `request failed: ${error instanceof Error ? error.message : String(error)}` };
++			}
++			if (isTransientStatus(res.status)) return { error: await responseError(res) };
++			if (!res.ok) throw new Error(`treg ${endpoint} failed (${await responseError(res)})`);
++			return { result: await res.json() };
++		},
++		(lastError) => `treg ${endpoint} failed after retries (${lastError})`,
++	);
++}
++
++async function runCloro(route: Route, prompt: string): Promise<ScrapeResult> {
++	const payload = await callTreg(route.endpoint, route.body(prompt));
++	if (payload?.success === false || !payload?.result) {
++		throw new Error(`treg ${route.endpoint} returned no answer (${JSON.stringify(payload).slice(0, 300)})`);
++	}
++	// The same object Elmo's Cloro provider stores from the async task API.
++	const response = payload.result as Record<string, any>;
++	const answer = cloroAnswer(response) ?? {};
++	const citations = extractCitationsFromCloro(response);
++	const webQueries = queriesFromKeys(answer, ["searchQueries", "mapSearchQueries"]);
++	return {
++		rawOutput: response,
++		webQueries: reportedWebQueries(webQueries, { searchProven: citations.length > 0 }),
++		modelVersion: typeof answer.model === "string" ? answer.model : undefined,
++	};
++}
++
++async function runDataforseoLlm(route: Route, prompt: string, version?: string): Promise<ScrapeResult> {
++	const response = await callTreg(route.endpoint, route.body(prompt, version));
++	const task = response?.tasks?.[0];
++	if (!task || task.status_code !== 20000 || !task.result?.[0]) {
++		throw new Error(
++			`treg ${route.endpoint}: DataForSEO task failed (${task?.status_code ?? "no task"} ${task?.status_message ?? ""})`.trim(),
++		);
++	}
++	const result = task.result[0];
++	const citations = extractCitationsFromDataforseoLlm(response);
++	return {
++		rawOutput: response,
++		webQueries: reportedWebQueries(fanOutQueries(result), { searchProven: citations.length > 0 }),
++		modelVersion: result.model_name ?? version ?? DEFAULT_CLAUDE_MODEL,
++	};
++}
++
++export const treg: Provider = {
++	id: "treg",
++	name: "treg",
++	access: "scraped",
++	accessFor: (config: ModelConfig) => ROUTES[config.model]?.access ?? "scraped",
++
++	isConfigured: configuredWhen("TREG_URL"),
++
++	validateTarget(config: ModelConfig) {
++		const route = ROUTES[config.model];
++		if (!route) return `treg does not support model "${config.model}". Supported: ${Object.keys(ROUTES).join(", ")}`;
++		if (!config.webSearch) return `${config.model}:treg requires :online — every treg route searches the web`;
++		if (config.version && route.kind !== "dataforseo-llm") {
++			return `${config.model}:treg is scraped and takes no version slug (got "${config.version}")`;
++		}
++		return null;
++	},
++
++	async run(model: string, prompt: string, options?: ProviderOptions): Promise<ScrapeResult> {
++		const route = ROUTES[model];
++		if (!route) throw new Error(`treg: unsupported model "${model}". Supported: ${Object.keys(ROUTES).join(", ")}`);
++		return route.kind === "cloro" ? runCloro(route, prompt) : runDataforseoLlm(route, prompt, options?.version);
++	},
++};
+diff --git a/packages/lib/src/text-extraction.ts b/packages/lib/src/text-extraction.ts
+index 9cdd156..7c903f9 100644
+--- a/packages/lib/src/text-extraction.ts
++++ b/packages/lib/src/text-extraction.ts
+@@ -633,6 +633,12 @@ const EXTRACTORS: Record<string, Extractor> = {
+ 	brightdata: { text: extractTextFromBrightdata, citations: extractCitationsFromBrightdata },
+ 	oxylabs: { text: extractTextFromOxylabs, citations: extractCitationsFromOxylabs },
+ 	cloro: { text: extractTextFromCloro, citations: extractCitationsFromCloro },
++	// treg relays each upstream's own shape: DataForSEO's task envelope or Cloro's monitor result.
++	treg: {
++		text: (rawOutput: any) => (rawOutput?.tasks ? extractTextFromDataforseo(rawOutput) : extractTextFromCloro(rawOutput)),
++		citations: (rawOutput: any) =>
++			rawOutput?.tasks ? extractCitationsFromDataforseo(rawOutput) : extractCitationsFromCloro(rawOutput),
++	},
+ };
+ 
+ /**
+diff --git a/packages/lib/src/usage/cost.ts b/packages/lib/src/usage/cost.ts
+index a9d3eb2..b73ea3d 100644
+--- a/packages/lib/src/usage/cost.ts
++++ b/packages/lib/src/usage/cost.ts
+@@ -10,6 +10,7 @@ const PROVIDER_COST_ESTIMATES_USD: Record<string, number> = {
+ 	brightdata: 0.01,
+ 	oxylabs: 0.01,
+ 	cloro: 0.01,
++	treg: 0.01,
+ 	dataforseo: 0.005,
+ 	"openai-api": 0.01,
+ 	"anthropic-api": 0.01,
+-- 
+2.53.0
+

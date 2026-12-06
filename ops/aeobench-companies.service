@@ -1,0 +1,8 @@
+[Unit]
+Description=Take merged companies from GitHub and add them to the aeobench board
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=heaven
+ExecStart=/bin/sh /home/heaven/aeobench/ops/pull-companies.sh

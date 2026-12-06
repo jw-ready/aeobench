@@ -1,0 +1,9 @@
+[Unit]
+Description=Check GitHub for merged companies every 15 minutes
+
+[Timer]
+OnBootSec=3min
+OnCalendar=*:0/15
+
+[Install]
+WantedBy=timers.target

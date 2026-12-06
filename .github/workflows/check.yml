@@ -1,0 +1,19 @@
+name: check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Company list
+        run: python3 board/check_companies.py
+      - name: Code parses
+        run: |
+          python3 -m py_compile board/*.py
+          node --check board/app.js
+          node --check board/build.mjs

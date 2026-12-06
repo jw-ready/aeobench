@@ -1,0 +1,9 @@
+# Private settings: generated on the Computer, never committed.
+deploy/.env
+deploy/build.log
+# Rebuilt every hour by board/export.py.
+site/
+# Elmo checkout at 8abb697 with deploy/elmo-treg.patch applied (its own git history).
+elmo/
+seed/
+__pycache__/
