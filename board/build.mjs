@@ -77,4 +77,5 @@ const write = (name, text) => {
   fs.renameSync(tmp, path.join(site, name));
 };
 write("app.js", fs.readFileSync(path.join(board, "app.js"), "utf8"));
+fs.copyFileSync(path.join(board, "og.png"), path.join(site, "og.png"));
 write("index.html", page);

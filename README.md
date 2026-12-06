@@ -95,7 +95,7 @@ Elmo starts asking the questions straight away. Once answers are judged,
 it current. A round of 40 questions on six engines costs about $2.70 of treg credit, about
 $35 a month.
 
-## Licence
+## License
 
 MIT. The fonts in `board/fonts/` are under the SIL Open Font License
 ([`board/fonts/OFL.txt`](board/fonts/OFL.txt)).
