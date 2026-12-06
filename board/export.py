@@ -24,7 +24,7 @@ SITE = ROOT / "site"
 BRAND = "aeobench"
 VERSION = "v1"
 WINDOW_DAYS = 28
-ROUND_HOURS = 56
+ROUND_HOURS = 168  # one round a week, every Sunday
 # Position and tone are averages over a company's mentions; below this many the
 # average is too noisy to rank, so those companies are shown but not starred.
 MIN_MENTIONS = 20
@@ -260,7 +260,7 @@ def headline_and_faq(results, companies, prompts, n_answers, rounds, updated):
     faq.append({"q": "Why is Perplexity missing?",
                 "a": "Only Perplexity's API is available, and it is not the answer Perplexity's users see."})
     faq.append({"q": "How often are the results updated?",
-                "a": f"Every {ROUND_HOURS} hours, about three times a week. The board covers the last {WINDOW_DAYS} days."})
+                "a": f"Every Sunday. The board covers the last {WINDOW_DAYS} days."})
     return stats, faq
 
 

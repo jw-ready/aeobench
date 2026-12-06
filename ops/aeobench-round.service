@@ -1,0 +1,8 @@
+[Unit]
+Description=Start the weekly aeobench round
+After=docker.service
+
+[Service]
+Type=oneshot
+User=heaven
+ExecStart=/bin/sh /home/heaven/aeobench/ops/start-round.sh

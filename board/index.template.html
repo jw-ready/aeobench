@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>aeobench: AEO company benchmarks</title>
-<meta name="description" content="{{COMPANIES}} answer engine optimization (AEO) companies, ranked by how often ChatGPT, Google AI Mode, AI Overviews, Gemini, Bing Copilot and Claude recommend them. {{ANSWERS}} answers, updated three times a week.">
+<meta name="description" content="{{COMPANIES}} answer engine optimization (AEO) companies, ranked by how often ChatGPT, Google AI Mode, AI Overviews, Gemini, Bing Copilot and Claude recommend them. {{ANSWERS}} answers, updated every Sunday.">
 <link rel="canonical" href="https://aeobench.ai/">
 <link rel="alternate" type="application/json" href="/data.json" title="aeobench data">
 <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
@@ -269,7 +269,7 @@ footer p { font: 400 12.5px var(--mono); color: var(--muted); margin: 18px 0 0; 
     <p><strong>Questions.</strong> {{QUESTIONS}} questions a buyer of AEO might ask, none naming a company (below).</p>
     <p><strong>Engines.</strong> ChatGPT, Gemini, Google AI Mode, AI Overviews and Bing Copilot: the answer a signed-out US visitor sees, from Cloro's scrapers. Claude: Sonnet 5.5 with web search. Perplexity is left out: only its API is available, not the answer its users see.{{AIO_NOTE}} Calls go through <a href="https://treg.to">treg</a>.</p>
     <p><strong>Scoring.</strong> Jev 1.13 from TypeSafe reads each answer and judges, for each company, whether it is named, its position and the tone.</p>
-    <p><strong>Schedule.</strong> Every 56 hours. The board covers the last 28 days.</p>
+    <p><strong>Schedule.</strong> Every Sunday. The board covers the last 28 days.</p>
     <p><strong>Code.</strong> Built on <a href="https://github.com/elmohq/elmo">Elmo</a>. The code, questions and company list are on <a href="https://github.com/jw-ready/aeobench">GitHub</a>; <a href="https://github.com/jw-ready/aeobench/blob/main/CONTRIBUTING.md">add a company</a> with a pull request. No company paid to be listed.</p>
     <div class="qlist">{{QUESTION_LIST}}</div>
   </section>

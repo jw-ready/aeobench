@@ -11,7 +11,7 @@ To add a company, open a pull request: [CONTRIBUTING.md](CONTRIBUTING.md) says h
 ([`board/prompts.json`](board/prompts.json)). Each is tagged `software`, `agency` or
 `either`, which are the board's question filters.
 
-**Engines.** Each question goes to six engines every 56 hours, about three times a week:
+**Engines.** Each question goes to six engines every Sunday at 14:00 UTC:
 
 | Engine | How the answer is collected |
 |---|---|
@@ -58,7 +58,7 @@ Each update publishes the raw results with the board:
 | `board/export.py` | Reads Elmo's database and writes the site to `site/` |
 | `board/build.mjs`, `board/app.js`, `board/index.template.html` | Render the page. The browser runs the same `app.js` when a filter changes |
 | `deploy/` | Elmo under Docker Compose, its settings and the treg patch |
-| `ops/` | systemd units: serve `site/`, rebuild it hourly, take merged companies from GitHub every 15 minutes |
+| `ops/` | systemd units: serve `site/`, rebuild it hourly, start the round every Sunday, take merged companies from GitHub every 15 minutes |
 
 ## Run it yourself
 
@@ -93,7 +93,7 @@ cd .. && python3 board/sync_companies.py
 Elmo starts asking the questions straight away. Once answers are judged,
 `python3 board/export.py` writes the site to `site/`. The units in `ops/` serve it and keep
 it current. A round of 40 questions on six engines costs about $2.70 of treg credit, about
-$35 a month.
+$12 a month at one round a week.
 
 ## License
 
