@@ -65,7 +65,7 @@
     "says": "Discover if your business is being recommended by AI platforms like ChatGPT. Get full visibility on how you rank on AI search platforms with brand…"
   },
   {
-    "name": "Amplitude",
+    "name": "AMARKOS",     "kind": "software",     "domains": [       "amarkos.com"     ],     "aliases": [       "Amarkos"     ],     "says": "Amarkos is an agentic marketing platform for SEO and GEO that builds links and improves AI search visibility."   },   {     "name": "Amplitude",
     "kind": "suite",
     "domains": [
       "amplitude.com"
